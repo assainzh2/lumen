@@ -172,3 +172,16 @@ After each task: concepts I met, and 1-2 interview Q&As that I write myself.
   A: With a join table `pack_items(pack_id, item_id)` and a primary key on the pair. A column on either side holds only one value, so it would overwrite history; the join table keeps every "item X shipped in pack Y" fact, which I need to answer "which packs shipped this wrong fact?". Both foreign keys are `ON DELETE RESTRICT` because those rows are evidence, and I add an index on `item_id`, since the primary-key index only helps lookups by `pack_id`.
 - Q: Your test expects several errors in a row and the second one fails with `InFailedSqlTransaction`. Why?
   A: Postgres aborts the whole transaction after the first error and refuses every later statement until it ends. Each expected failure needs its own transaction, so I wrap each case in its own `engine.begin()` inside `pytest.raises`; it rolls back on its own and the committed setup stays.
+
+## Phase 1: open questions from packs (jobs, empty packs)
+
+### Concepts (drafted by Claude, reviewed by me)
+- **Worker and job queue:** the API answers requests in about a second; ingesting a source and generating items with an LLM can take an hour and fails often (timeouts, rate limits). So a separate program, the **worker**, does slow work in the background. The API only writes a **job** row ("generate items for chunk 41"), and the worker takes the next job, does it, and marks it done or failed. Like a waiter pinning tickets to the kitchen rail for the cook. A job row survives crashes, so unfinished work can be retried.
+- **Postgres as the queue:** instead of a separate queue system, the worker saves its results and marks the job done in one transaction, so the two can never disagree. The `jobs` table moved to Phase 2 because its columns depend on the queue design.
+- **What a CHECK can see:** only the columns of the one row being written, never other rows or tables. "A pack has at least one item" lives in `pack_items`, and the `packs` row must be inserted first (the foreign key needs it), so at that moment every pack has 0 items. The rule therefore lives in the API: count approved items, refuse if zero, insert `packs` + `pack_items` in one transaction so nobody ever sees an empty pack.
+
+### Interview Q&A (drafted by Claude, reviewed by me)
+- Q: Why does LLM generation run in a worker and not inside the API request?
+  A: It's too slow for a request: the browser would time out, and a server restart would lose the work. A job row in Postgres records what is unfinished, so the worker can retry after failures or crashes, and the API can reply "queued" immediately.
+- Q: How do you guarantee a pack is never empty? Why not a CHECK constraint?
+  A: A CHECK only sees its own row, and a pack's items live in another table, inserted after the pack row. So the API counts approved items, refuses when there are none, and inserts the pack and its items in one transaction.

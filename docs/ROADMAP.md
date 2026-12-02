@@ -13,7 +13,7 @@ Backend and AI come first, for interview stories. The iOS spike is done early to
 - iOS spike: free signing + widget + App Group sharing on my iPhone.
 
 ## Phase 1
-- Schema: sources, chunks, items, kinds, reviews, packs, jobs, admin users.
+- Schema: sources, chunks, items, kinds, reviews, packs, admin users. (`jobs` moved to Phase 2.)
 - Alembic migrations.
 - FastAPI API with admin auth.
 - Integration tests against real Postgres.
@@ -24,14 +24,13 @@ Backend and AI come first, for interview stories. The iOS spike is done early to
   - Packs are published editions: `packs` and `pack_items` are append-only (no UPDATE/DELETE for the API role), and no items are added to a pack after it is published. A wrong item is fixed by publishing a new pack without it.
   - Only items whose latest review is `approved` go into a pack.
   - The next `version` is the previous max + 1.
+  - The API refuses to publish an empty pack. A CHECK on `packs` can't enforce this (it sees only its own row, and the `packs` row is always inserted before its `pack_items`), so the API counts approved items first and inserts `packs` + `pack_items` in one transaction.
+  - `packs.created_at` is the publish time; no `published_at` column. There are no draft packs (that would need an UPDATE); if drafts are ever needed, they get their own table.
 - Open question (revisit after real reviewing): switch `reviews.reason` from free text to fixed categories once rejection reasons repeat. Needs a migration that maps existing text to categories.
-- Open questions from the packs task (discuss at the start of the next session):
-  - Should the API refuse to build an empty pack? (Claude recommends yes.)
-  - Is `packs.created_at` enough, or is a separate `published_at` needed for a future "draft pack" step? (Claude recommends `created_at` only for now.)
-  - `jobs` table: build it at the end of Phase 1, or at the start of Phase 2 together with the job-queue design?
 
 ## Phase 2
 - Pipeline worker:
+  - `jobs` table, designed together with the queue (its columns depend on how jobs are claimed and retried).
   - Postgres job queue (`FOR UPDATE SKIP LOCKED`).
   - Retries and idempotency.
   - LLM provider interface.
