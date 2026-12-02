@@ -15,7 +15,13 @@ Backend and AI come first, for interview stories. The iOS spike is done early to
 ## Phase 1
 - Schema: sources, chunks, items, kinds, reviews, packs, admin users. (`jobs` moved to Phase 2.)
 - Alembic migrations.
-- FastAPI API with admin auth.
+- FastAPI API with admin auth, in slices:
+  1. ✅ Skeleton: FastAPI app, `GET /health`, TestClient test.
+  2. Database in the app: one connection per request via FastAPI `Depends`.
+  3. Password hashing + create the first admin from the command line.
+  4. Login + proving it on later requests (open question: database session vs JWT, decide at the start of this slice).
+  5. API database role and grants (append-only rules below).
+  6. Endpoints: review queue, create review, publish pack (no empty pack).
 - Integration tests against real Postgres.
 - Decided in the reviews task, enforce in the API step:
   - `reviews` is append-only: the API's database role gets only SELECT and INSERT on `reviews` (no UPDATE/DELETE), so history and `decided_at` can't be rewritten.
