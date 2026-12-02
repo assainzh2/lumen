@@ -185,3 +185,19 @@ After each task: concepts I met, and 1-2 interview Q&As that I write myself.
   A: It's too slow for a request: the browser would time out, and a server restart would lose the work. A job row in Postgres records what is unfinished, so the worker can retry after failures or crashes, and the API can reply "queued" immediately.
 - Q: How do you guarantee a pack is never empty? Why not a CHECK constraint?
   A: A CHECK only sees its own row, and a pack's items live in another table, inserted after the pack row. So the API counts approved items, refuses when there are none, and inserts the pack and its items in one transaction.
+
+## Phase 1: FastAPI skeleton (GET /health)
+
+### Concepts (drafted by Claude, reviewed by me)
+- **API, endpoint, request/response:** the API is the front desk of the database; the browser speaks HTTP to it, and the API speaks SQL to Postgres. An endpoint is method + path (`GET /health`, `POST /admin/items/42/reviews`), shaped around an action, not one per table. `POST` creates, `PATCH` changes something existing; append-only `reviews` means approving is a POST. Status codes: `200` OK, `201` Created, `401` not logged in, `403` logged in but not allowed, `404` not found, `422` malformed body.
+- **FastAPI vs uvicorn:** FastAPI is where you write *what to answer* (`@app.get("/health")` registers the function below it); uvicorn listens on a port and hands requests to the app (`uv run uvicorn lumen_api.main:app --reload`, i.e. module `:` variable). `/docs` is generated from the code. [Docs](https://fastapi.tiangolo.com/tutorial/first-steps/)
+- **TestClient:** sends fake requests to the app in memory, no server needed. It needs an HTTP client library (`httpx2`, which replaced `httpx` after a Starlette deprecation warning).
+- **Package and import path:** `lumen_api/` with `__init__.py` is a package. pytest puts `tests/` on Python's search path, not `apps/api/`, so `[tool.pytest.ini_options] pythonpath = ["."]` is needed for `from lumen_api.main import app`.
+- **TOML sections:** a `key = value` line belongs to the nearest `[header]` above it. Without its header, `pythonpath` landed in `[dependency-groups]`, and uv read it as a dependency group. If a tool demands "different syntax", check the header first. Never put absolute local paths in committed files.
+- **Lock file:** `pyproject.toml` says "at least version X"; `uv.lock` pins exact versions of everything, including FastAPI's own dependencies, so CI installs the same thing. `--dev` dependencies are only for tests and tooling.
+
+### Interview Q&A (drafted by Claude, reviewed by me)
+- Q: Why does approving an item use `POST /admin/items/42/reviews` and not `PATCH /items/42`?
+  A: Items are immutable and reviews are an append-only history, so approving creates a new review row instead of changing the item. POST means "create"; PATCH would mean editing something that exists. The reviewer id comes from the login, not from the request body.
+- Q: What is the difference between FastAPI and uvicorn?
+  A: FastAPI defines the endpoints and turns return values into JSON responses; uvicorn is the server process that listens on a port and passes each HTTP request to the app. Tests skip uvicorn and call the app in memory with TestClient.
