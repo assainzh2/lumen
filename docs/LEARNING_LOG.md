@@ -201,3 +201,18 @@ After each task: concepts I met, and 1-2 interview Q&As that I write myself.
   A: Items are immutable and reviews are an append-only history, so approving creates a new review row instead of changing the item. POST means "create"; PATCH would mean editing something that exists. The reviewer id comes from the login, not from the request body.
 - Q: What is the difference between FastAPI and uvicorn?
   A: FastAPI defines the endpoints and turns return values into JSON responses; uvicorn is the server process that listens on a port and passes each HTTP request to the app. Tests skip uvicorn and call the app in memory with TestClient.
+
+## Phase 1: database connection per request (GET /ready)
+
+### Concepts (drafted by Claude, reviewed by me)
+- **Engine and pool:** the engine owns a pool of open connections to Postgres, kept ready so each request doesn't reconnect. It's created once in the **lifespan** (runs at server start, `dispose()` at stop), never at import, so importing the app needs no database. `pool_pre_ping` replaces connections Postgres has dropped. [Docs](https://docs.sqlalchemy.org/en/20/core/pooling.html)
+- **Dependency with `yield`:** `get_conn` does `with engine.begin() as conn: yield conn`. Before `yield`: borrow a connection and start a transaction. At `yield`: the endpoint runs. If the endpoint raises, the exception comes back in at the `yield`, and the `with` block rolls back. Otherwise it commits. Either way the connection goes back to the pool. Calling `conn.close()` inside the block is a bug: closing rolls back the open transaction, so writes would be lost without any error. [Docs](https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/)
+- **Liveness vs readiness:** `/health` answers without the database ("the process is alive, don't restart it"); `/ready` runs `SELECT 1` ("send me traffic, the database answers too").
+- **Overrides and 422:** FastAPI fills every parameter of a dependency, overrides included, by reading type hints. A parameter without a hint (`lambda request: ...`) is treated as a required query parameter, so a missing value gives 422. The test uses a zero-argument closure, `lambda: engine`, which returns the `engine` fixture (the migrated `_test` database). `TestClient(app)` without `with` skips the lifespan, so no `DATABASE_URL` is needed.
+- **Shadowing:** `lambda engine: engine` creates a new `engine` parameter that hides the fixture's `engine`. The editor greys out the outer name because it's never used.
+
+### Interview Q&A (drafted by Claude, reviewed by me)
+- Q: How does your API make sure a request's database writes are all-or-nothing?
+  A: Every endpoint gets its connection from one dependency, `get_conn`, which wraps the request in `engine.begin()`. The transaction commits only if the endpoint returns normally. Any exception rolls back everything that request wrote, and the connection always goes back to the pool.
+- Q: How do your API tests use a test database without changing app code?
+  A: The engine is looked up through a small dependency, `get_engine`. Tests replace just that one with `app.dependency_overrides[get_engine] = lambda: engine`, where `engine` is a pytest fixture on a freshly migrated `_test` database. Everything built on top, including `get_conn` and the endpoints, runs unchanged.
