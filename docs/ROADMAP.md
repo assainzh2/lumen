@@ -17,7 +17,7 @@ Backend and AI come first, for interview stories. The iOS spike is done early to
 - Alembic migrations.
 - FastAPI API with admin auth, in slices:
   1. ✅ Skeleton: FastAPI app, `GET /health`, TestClient test.
-  2. Database in the app: one connection per request via FastAPI `Depends`.
+  2. ✅ Database in the app: one connection per request via FastAPI `Depends`.
   3. Password hashing + create the first admin from the command line.
   4. Login + proving it on later requests (open question: database session vs JWT, decide at the start of this slice).
   5. API database role and grants (append-only rules below).
