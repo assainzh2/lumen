@@ -216,3 +216,17 @@ After each task: concepts I met, and 1-2 interview Q&As that I write myself.
   A: Every endpoint gets its connection from one dependency, `get_conn`, which wraps the request in `engine.begin()`. The transaction commits only if the endpoint returns normally. Any exception rolls back everything that request wrote, and the connection always goes back to the pool.
 - Q: How do your API tests use a test database without changing app code?
   A: The engine is looked up through a small dependency, `get_engine`. Tests replace just that one with `app.dependency_overrides[get_engine] = lambda: engine`, where `engine` is a pytest fixture on a freshly migrated `_test` database. Everything built on top, including `get_conn` and the endpoints, runs unchanged.
+
+## Phase 1: create the first admin (command line)
+
+### Concepts (drafted by Claude, reviewed by me)
+- **Two layers:** `main` handles the person (arguments, password prompts, refusals, exit code `0` or `1`); `create_admin` only inserts the row. A check protects only the paths that go through it: calling `create_admin` directly skips `main`'s password-length check. The duplicate-email rule can't be skipped, because it is a unique index in the database.
+- **`RETURNING id`:** Postgres generates the id, and `RETURNING` hands it back from the same `INSERT`, with no second query. `scalar_one()` reads a result that must be exactly one row and returns its first column. [Docs](https://www.postgresql.org/docs/current/dml-returning.html)
+- **`monkeypatch`:** a pytest fixture that replaces something for one test and restores it afterwards. We use it for `DATABASE_URL` (so `main` writes to the test database) and for `getpass.getpass` (so the test doesn't wait for typing). The fake works because `main` looks up `getpass.getpass` when it calls it. [Docs](https://docs.pytest.org/en/stable/how-to/monkeypatch.html)
+- **Keep setup outside `pytest.raises`:** in the duplicate test, the first insert comes before the block. Inside it, an error from the first insert would wrongly pass the test.
+
+### Interview Q&A (drafted by Claude, reviewed by me)
+- Q: How do you prevent two admins with the same email?
+  A: With a unique index on `LOWER(email)`, so the database refuses it whatever code does the insert. Checking first with a `SELECT` is not safe alone: two runs could both see "free" and then both insert. The command catches the `UniqueViolation` and turns it into a readable refusal with exit code 1.
+- Q: How do you test a command that asks for a password?
+  A: I replace `getpass.getpass` with a fake that returns prepared answers, call `main([...])` directly with the arguments as a list, then check both the exit code and what is in the test database.
